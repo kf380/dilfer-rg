@@ -83,34 +83,35 @@ async function main() {
   }
   console.log("✓ Usuarios");
 
-  // Proveedores — limpia y recarga desde CSV para evitar duplicados
+  // Proveedores — solo carga si la tabla está vacía
   try {
-    await prisma.rGLinea.updateMany({ where: { proveedorId: { not: null } }, data: { proveedorId: null } });
-    await prisma.proveedor.deleteMany({});
-    const provCSV = parseCSV(path.join(CSV_DIR, "Proveedores.csv"));
-    let count = 0;
-    for (const row of provCSV) {
-      if (!row["ID_Proveedor"] || !row["Razon_Social"] || row["Razon_Social"].startsWith("ID_")) continue;
-      await prisma.proveedor.upsert({
-        where: { codigo: row["ID_Proveedor"] },
-        update: {},
-        create: {
-          codigo: row["ID_Proveedor"],
-          razonSocial: row["Razon_Social"],
-          cuit: row["CUIT"] || null,
-          telefono: row["Telefono"] || null,
-          email: row["Email"] || null,
-          activo: row["Activo"] !== "NO",
-          cbu: row["CBU"] || null,
-          alias: row["Alias"] || null,
-          titularCuenta: row["Titular_Cuenta"] || null,
-          mailContacto: row["Mail_Contacto"] || null,
-          whatsapp: row["WhatsApp"] || null,
-        },
-      });
-      count++;
+    const existingCount = await prisma.proveedor.count();
+    if (existingCount === 0) {
+      const provCSV = parseCSV(path.join(CSV_DIR, "Proveedores.csv"));
+      let count = 0;
+      for (const row of provCSV) {
+        if (!row["ID_Proveedor"] || !row["Razon_Social"] || row["Razon_Social"].startsWith("ID_")) continue;
+        await prisma.proveedor.create({
+          data: {
+            codigo: row["ID_Proveedor"],
+            razonSocial: row["Razon_Social"],
+            cuit: row["CUIT"] || null,
+            telefono: row["Telefono"] || null,
+            email: row["Email"] || null,
+            activo: row["Activo"] !== "NO",
+            cbu: row["CBU"] || null,
+            alias: row["Alias"] || null,
+            titularCuenta: row["Titular_Cuenta"] || null,
+            mailContacto: row["Mail_Contacto"] || null,
+            whatsapp: row["WhatsApp"] || null,
+          },
+        });
+        count++;
+      }
+      console.log(`✓ Proveedores (${count})`);
+    } else {
+      console.log(`✓ Proveedores (ya cargados: ${existingCount})`);
     }
-    console.log(`✓ Proveedores (${count})`);
   } catch (e) {
     console.log("⚠ Proveedores CSV not found, skipping");
   }
@@ -142,10 +143,11 @@ async function main() {
     console.log("⚠ PlanCuentas CSV error:", e);
   }
 
-  // Centros de Costo — limpia y recarga para evitar duplicados
+  // Centros de Costo — solo carga si la tabla está vacía
   try {
-    await prisma.rGLinea.updateMany({ where: { centroCostoId: { not: null } }, data: { centroCostoId: null } });
-    await prisma.centroCosto.deleteMany({});
+    const existingCC = await prisma.centroCosto.count();
+    if (existingCC > 0) { console.log(`✓ CentrosCosto (ya cargados: ${existingCC})`); }
+    else {
     const ccCSV = parseCSV(path.join(CSV_DIR, "CentrosCosto.csv"));
     let count = 0;
     for (const row of ccCSV) {
@@ -163,6 +165,7 @@ async function main() {
       count++;
     }
     console.log(`✓ CentrosCosto (${count})`);
+    }
   } catch (e) {
     console.log("⚠ CentrosCosto CSV error:", e);
   }
