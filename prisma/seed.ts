@@ -83,32 +83,31 @@ async function main() {
   }
   console.log("✓ Usuarios");
 
-  // Proveedores — solo carga si la tabla está vacía
+  // Proveedores — solo carga si la tabla está vacía, batch insert
   try {
     const existingCount = await prisma.proveedor.count();
     if (existingCount === 0) {
       const provCSV = parseCSV(path.join(CSV_DIR, "Proveedores.csv"));
-      let count = 0;
-      for (const row of provCSV) {
-        if (!row["ID_Proveedor"] || !row["Razon_Social"] || row["Razon_Social"].startsWith("ID_")) continue;
-        await prisma.proveedor.create({
-          data: {
-            codigo: row["ID_Proveedor"],
-            razonSocial: row["Razon_Social"],
-            cuit: row["CUIT"] || null,
-            telefono: row["Telefono"] || null,
-            email: row["Email"] || null,
-            activo: row["Activo"] !== "NO",
-            cbu: row["CBU"] || null,
-            alias: row["Alias"] || null,
-            titularCuenta: row["Titular_Cuenta"] || null,
-            mailContacto: row["Mail_Contacto"] || null,
-            whatsapp: row["WhatsApp"] || null,
-          },
-        });
-        count++;
+      const rows = provCSV
+        .filter(row => row["ID_Proveedor"] && row["Razon_Social"] && !row["Razon_Social"].startsWith("ID_"))
+        .map(row => ({
+          codigo: row["ID_Proveedor"],
+          razonSocial: row["Razon_Social"],
+          cuit: row["CUIT"] || null,
+          telefono: row["Telefono"] || null,
+          email: row["Email"] || null,
+          activo: row["Activo"] !== "NO",
+          cbu: row["CBU"] || null,
+          alias: row["Alias"] || null,
+          titularCuenta: row["Titular_Cuenta"] || null,
+          mailContacto: row["Mail_Contacto"] || null,
+          whatsapp: row["WhatsApp"] || null,
+        }));
+      const BATCH = 500;
+      for (let i = 0; i < rows.length; i += BATCH) {
+        await prisma.proveedor.createMany({ data: rows.slice(i, i + BATCH), skipDuplicates: true });
       }
-      console.log(`✓ Proveedores (${count})`);
+      console.log(`✓ Proveedores (${rows.length})`);
     } else {
       console.log(`✓ Proveedores (ya cargados: ${existingCount})`);
     }
