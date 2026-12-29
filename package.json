@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
-    "start": "sh -c 'until prisma migrate deploy 2>/dev/null; do echo \"DB not ready, retrying in 3s...\"; sleep 3; done && tsx prisma/seed.ts && next start'",
+    "start": "sh -c 'until prisma db push --accept-data-loss 2>/dev/null; do echo \"DB not ready, retrying in 3s...\"; sleep 3; done && tsx prisma/seed.ts && next start'",
     "lint": "eslint",
     "seed": "tsx prisma/seed.ts"
   },
