@@ -76,15 +76,10 @@ export default function NuevaRGForm({
   const [expandida, setExpandida] = useState<number>(0);
   const [bankHighlight, setBankHighlight] = useState<Set<number>>(new Set());
 
-  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [centros, setCentros] = useState<Centro[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    fetch("/api/maestros?tipo=proveedores").then((r) => r.json()).then(setProveedores);
-  }, []);
 
   useEffect(() => {
     if (!empresaId) return;
@@ -260,7 +255,6 @@ export default function NuevaRGForm({
             onCCDistribucionChange={(d) => updateLinea(i, "centrosCostoDistribucion", d)}
             onProveedorSelect={(prov) => handleProveedorSelect(i, prov)}
             onDelete={() => eliminarLinea(i)}
-            proveedores={proveedores}
             cuentas={cuentas}
             centros={centros}
             canDelete={lineas.length > 1}
@@ -302,9 +296,8 @@ export default function NuevaRGForm({
 
 // ─── Combobox de proveedor con búsqueda por nombre y CUIT ────────────────────
 function ProveedorCombobox({
-  proveedores, proveedorId, proveedorTexto, onSelect, onTextChange, onClear,
+  proveedorId, proveedorTexto, onSelect, onTextChange, onClear,
 }: {
-  proveedores: Proveedor[];
   proveedorId: string;
   proveedorTexto: string;
   onSelect: (prov: Proveedor) => void;
@@ -312,18 +305,11 @@ function ProveedorCombobox({
   onClear: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [results, setResults] = useState<Proveedor[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedCuit, setSelectedCuit] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  const selectedProv = proveedores.find((p) => p.id === proveedorId);
-
-  const filtered = proveedorTexto.trim()
-    ? proveedores.filter((p) => {
-        const q = proveedorTexto.toLowerCase();
-        return (
-          p.razonSocial.toLowerCase().includes(q) ||
-          (p.cuit?.replace(/-/g, "").includes(q.replace(/-/g, "")) ?? false)
-        );
-      }).slice(0, 20)
-    : proveedores.slice(0, 20);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -333,52 +319,68 @@ function ProveedorCombobox({
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
+  function handleChange(value: string) {
+    onTextChange(value);
+    if (proveedorId) onClear();
+    setOpen(true);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (value.trim().length < 2) { setResults([]); return; }
+    debounceRef.current = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const r = await fetch(`/api/maestros?tipo=proveedores&q=${encodeURIComponent(value.trim())}`);
+        setResults(await r.json());
+      } finally {
+        setLoading(false);
+      }
+    }, 300);
+  }
+
   return (
     <div ref={ref} className="relative">
       <div className="relative">
         <input
           type="text"
           value={proveedorTexto}
-          onChange={(e) => {
-            onTextChange(e.target.value);
-            if (proveedorId) onClear();
-            setOpen(true);
-          }}
-          onFocus={() => setOpen(true)}
+          onChange={(e) => handleChange(e.target.value)}
+          onFocus={() => { if (proveedorTexto.trim().length >= 2 && results.length > 0) setOpen(true); }}
           className={`input pr-7 ${proveedorId ? "border-blue-300 bg-blue-50/40" : ""}`}
           placeholder="Buscar por nombre o CUIT, o escribí libremente"
         />
         {proveedorTexto && (
           <button
             type="button"
-            onClick={() => { onClear(); setOpen(false); }}
+            onClick={() => { onClear(); setResults([]); setSelectedCuit(null); setOpen(false); }}
             className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-lg leading-none"
           >
             ×
           </button>
         )}
       </div>
-      {selectedProv?.cuit && (
-        <p className="text-xs text-gray-400 mt-0.5">CUIT: {selectedProv.cuit}</p>
+      {selectedCuit && (
+        <p className="text-xs text-gray-400 mt-0.5">CUIT: {selectedCuit}</p>
       )}
-      {open && filtered.length > 0 && (
+      {open && (
         <div className="absolute z-50 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
-          <ul className="max-h-52 overflow-y-auto">
-            {filtered.map((p) => (
-              <li
-                key={p.id}
-                onMouseDown={() => { onSelect(p); setOpen(false); }}
-                className={`px-3 py-2 cursor-pointer hover:bg-blue-50 ${p.id === proveedorId ? "bg-blue-50 text-blue-700" : "text-gray-700"}`}
-              >
-                <div className="text-sm font-medium">{p.razonSocial}</div>
-                {p.cuit && <div className="text-xs text-gray-400">CUIT: {p.cuit}</div>}
-              </li>
-            ))}
-          </ul>
-          {!proveedorTexto.trim() && proveedores.length > 20 && (
-            <p className="px-3 py-1.5 text-xs text-gray-400 border-t border-gray-100">
-              Mostrando 20 de {proveedores.length}. Escribí para filtrar.
-            </p>
+          {loading ? (
+            <p className="px-3 py-2 text-sm text-gray-400">Buscando...</p>
+          ) : results.length > 0 ? (
+            <ul className="max-h-52 overflow-y-auto">
+              {results.map((p) => (
+                <li
+                  key={p.id}
+                  onMouseDown={() => { onSelect(p); setSelectedCuit(p.cuit ?? null); setResults([]); setOpen(false); }}
+                  className={`px-3 py-2 cursor-pointer hover:bg-blue-50 ${p.id === proveedorId ? "bg-blue-50 text-blue-700" : "text-gray-700"}`}
+                >
+                  <div className="text-sm font-medium">{p.razonSocial}</div>
+                  {p.cuit && <div className="text-xs text-gray-400">CUIT: {p.cuit}</div>}
+                </li>
+              ))}
+            </ul>
+          ) : proveedorTexto.trim().length >= 2 ? (
+            <p className="px-3 py-2 text-sm text-gray-400">Sin resultados</p>
+          ) : (
+            <p className="px-3 py-2 text-sm text-gray-400">Escribí al menos 2 caracteres para buscar</p>
           )}
         </div>
       )}
@@ -675,14 +677,14 @@ function MultiCCSelector({
 function LineaCard({
   index, linea, expanded, bankHighlighted, today, threeMonthsAgo,
   onToggle, onUpdate, onCCDistribucionChange, onProveedorSelect, onDelete, canDelete,
-  proveedores, cuentas, centros,
+  cuentas, centros,
 }: {
   index: number; linea: Linea; expanded: boolean; bankHighlighted: boolean;
   today: string; threeMonthsAgo: string;
   onToggle: () => void; onUpdate: (f: keyof Linea, v: any) => void;
   onCCDistribucionChange: (d: CCDistribucion[]) => void;
   onProveedorSelect: (prov: Proveedor) => void; onDelete: () => void; canDelete: boolean;
-  proveedores: Proveedor[]; cuentas: Cuenta[]; centros: Centro[];
+  cuentas: Cuenta[]; centros: Centro[];
 }) {
   const monto = parseFloat(linea.monto) || 0;
   const tieneProveedor = linea.proveedorTexto || linea.proveedorId;
@@ -729,7 +731,6 @@ function LineaCard({
             <div>
               <label className="label">Proveedor</label>
               <ProveedorCombobox
-                proveedores={proveedores}
                 proveedorId={linea.proveedorId}
                 proveedorTexto={linea.proveedorTexto}
                 onSelect={onProveedorSelect}
