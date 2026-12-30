@@ -11,7 +11,7 @@ interface Proveedor {
   mailContacto?: string | null; whatsapp?: string | null;
 }
 interface Cuenta { id: string; codigo: string; nombre: string; descripcion?: string | null }
-interface Centro { id: string; nombre: string; descripcion?: string | null }
+interface Centro { id: string; nombre: string; descripcion?: string | null; empresa?: { razonSocial: string } | null }
 
 interface CCDistribucion {
   centroId: string;
@@ -20,7 +20,7 @@ interface CCDistribucion {
 }
 
 interface Linea {
-  proveedorId: string; proveedorTexto: string;
+  proveedorId: string; proveedorTexto: string; proveedorCuit: string;
   tipoComprobante: string; letraComprobante: string; nroComprobante: string;
   fechaComprobante: string;
   motivoAtraso: string;
@@ -38,8 +38,14 @@ function calcFechaVencimiento(): string {
   return d.toISOString().split("T")[0];
 }
 
+function isPaymentDay(dateStr: string): boolean {
+  if (!dateStr) return true;
+  const d = new Date(dateStr + "T12:00:00");
+  return d.getDay() === 2 || d.getDay() === 5;
+}
+
 const lineaVacia = (): Linea => ({
-  proveedorId: "", proveedorTexto: "",
+  proveedorId: "", proveedorTexto: "", proveedorCuit: "",
   tipoComprobante: "", letraComprobante: "", nroComprobante: "",
   fechaComprobante: "",
   motivoAtraso: "",
@@ -99,16 +105,17 @@ export default function NuevaRGForm({
           ...l,
           proveedorId: prov.id,
           proveedorTexto: prov.razonSocial,
-          cbu: prov.cbu ?? "",
+          proveedorCuit: "",
+          cbu: l.formaPago === "E-cheq" ? (prov.cuit ?? "") : (prov.cbu ?? ""),
           alias: prov.alias ?? "",
           titular: prov.titularCuenta ?? "",
           mail: prov.mailContacto ?? "",
           whatsapp: prov.whatsapp ?? "",
-          formaPago: hasBankData ? "Transferencia" : l.formaPago,
+          formaPago: (hasBankData && l.formaPago !== "E-cheq") ? "Transferencia" : l.formaPago,
         }
       )
     );
-    if (hasBankData) {
+    if (hasBankData || prov.cuit) {
       setBankHighlight((prev) => new Set(prev).add(i));
       setTimeout(() => {
         setBankHighlight((prev) => {
@@ -139,6 +146,16 @@ export default function NuevaRGForm({
       const l = lineas[i];
       if (!l.detalleGasto || !l.monto || !l.formaPago) {
         setError(`Línea ${i + 1}: completá Detalle, Monto y Forma de pago`);
+        setExpandida(i);
+        return;
+      }
+      if (!l.cuentaId) {
+        setError(`Línea ${i + 1}: la cuenta contable es obligatoria`);
+        setExpandida(i);
+        return;
+      }
+      if (l.centrosCostoDistribucion.length === 0) {
+        setError(`Línea ${i + 1}: el centro de costos es obligatorio — usá "+ Agregar centro de costos"`);
         setExpandida(i);
         return;
       }
@@ -173,7 +190,9 @@ export default function NuevaRGForm({
         fecha, area,
         lineas: lineas.map((l) => ({
           ...l,
-          monto: parseFloat(l.monto) || 0,
+          monto: l.tipoComprobante === "Nota crédito"
+            ? -Math.abs(parseFloat(l.monto) || 0)
+            : Math.abs(parseFloat(l.monto) || 0),
           comprobante: [l.tipoComprobante, l.letraComprobante, l.nroComprobante].filter(Boolean).join(" ") || "",
           notas: l.motivoAtraso
             ? `[Motivo atraso: ${l.motivoAtraso}]${l.notas ? " " + l.notas : ""}`
@@ -190,7 +209,10 @@ export default function NuevaRGForm({
     }
   }
 
-  const total = lineas.reduce((s, l) => s + (parseFloat(l.monto) || 0), 0);
+  const total = lineas.reduce((s, l) => {
+    const m = Math.abs(parseFloat(l.monto) || 0);
+    return s + (l.tipoComprobante === "Nota crédito" ? -m : m);
+  }, 0);
 
   return (
     <form
@@ -581,6 +603,7 @@ function CCCombobox({
                   className={`px-3 py-2 text-sm cursor-pointer hover:bg-blue-50 ${c.id === value ? "bg-blue-50 text-blue-700 font-medium" : "text-gray-700"}`}
                 >
                   {c.nombre}
+                  {c.empresa && <span className="text-xs text-gray-400 ml-1">({c.empresa.razonSocial.split(" ")[0]})</span>}
                 </li>
               ))
             )}
@@ -704,6 +727,9 @@ function LineaCard({
             <p className="text-sm font-medium text-gray-800 truncate">
               {linea.detalleGasto || "Nueva línea"}
               {tieneProveedor && <span className="text-gray-400 font-normal"> · {linea.proveedorTexto}</span>}
+              {linea.tipoComprobante === "Nota crédito" && (
+                <span className="ml-2 text-xs bg-red-50 text-red-600 px-1.5 py-0.5 rounded font-normal">NC − resta</span>
+              )}
             </p>
             <p className="text-xs text-gray-400 truncate">
               {linea.cuentaTexto || "Sin cuenta"} · {linea.formaPago}
@@ -734,9 +760,17 @@ function LineaCard({
                 proveedorId={linea.proveedorId}
                 proveedorTexto={linea.proveedorTexto}
                 onSelect={onProveedorSelect}
-                onTextChange={(texto) => onUpdate("proveedorTexto", texto)}
-                onClear={() => { onUpdate("proveedorId", ""); onUpdate("proveedorTexto", ""); }}
+                onTextChange={(texto) => { onUpdate("proveedorTexto", texto); onUpdate("proveedorCuit", ""); }}
+                onClear={() => { onUpdate("proveedorId", ""); onUpdate("proveedorTexto", ""); onUpdate("proveedorCuit", ""); }}
               />
+              {!linea.proveedorId && linea.proveedorTexto && (
+                <input
+                  value={linea.proveedorCuit}
+                  onChange={(e) => onUpdate("proveedorCuit", e.target.value)}
+                  className="input mt-1.5 text-sm font-mono"
+                  placeholder="CUIT (ej: 30-12345678-9)"
+                />
+              )}
             </div>
 
             {/* Comprobante: tipo + letra + número */}
@@ -856,8 +890,11 @@ function LineaCard({
                 type="date"
                 value={linea.fechaPagoSolicitada}
                 onChange={(e) => onUpdate("fechaPagoSolicitada", e.target.value)}
-                className="input"
+                className={`input ${linea.fechaPagoSolicitada && !isPaymentDay(linea.fechaPagoSolicitada) ? "border-orange-400" : ""}`}
               />
+              {linea.fechaPagoSolicitada && !isPaymentDay(linea.fechaPagoSolicitada) && (
+                <p className="text-xs text-orange-500 mt-1">⚠ No corresponde al cronograma PAP (martes o viernes)</p>
+              )}
             </div>
 
             {/* Compra mercadería */}
@@ -885,41 +922,56 @@ function LineaCard({
           </div>
 
           {/* Datos bancarios */}
-          {linea.formaPago === "Transferencia" && (
+          {(linea.formaPago === "Transferencia" || linea.formaPago === "E-cheq") && (
             <div
               className="border-t border-gray-100 pt-4 rounded-lg transition-all duration-300"
               style={bankHighlighted ? { backgroundColor: "#eff6ff", outline: "2px solid #3b82f6" } : {}}
             >
               <div className="flex items-center gap-2 mb-3">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Datos bancarios</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                  {linea.formaPago === "E-cheq" ? "Datos para e-cheq" : "Datos bancarios"}
+                </p>
                 {bankHighlighted && (
                   <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full animate-pulse">
                     Auto-completado desde proveedor
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="label">CBU</label>
-                  <input value={linea.cbu} onChange={(e) => onUpdate("cbu", e.target.value)} className="input font-mono text-xs" placeholder="22 dígitos" />
+              {linea.formaPago === "E-cheq" ? (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="label">CUIT cuenta</label>
+                    <input value={linea.cbu} onChange={(e) => onUpdate("cbu", e.target.value)} className="input font-mono text-xs" placeholder="20-12345678-9" />
+                  </div>
+                  <div>
+                    <label className="label">Email notificación</label>
+                    <input type="email" value={linea.mail} onChange={(e) => onUpdate("mail", e.target.value)} className="input" />
+                  </div>
                 </div>
-                <div>
-                  <label className="label">Alias</label>
-                  <input value={linea.alias} onChange={(e) => onUpdate("alias", e.target.value)} className="input" />
+              ) : (
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="label">CBU</label>
+                    <input value={linea.cbu} onChange={(e) => onUpdate("cbu", e.target.value)} className="input font-mono text-xs" placeholder="22 dígitos" />
+                  </div>
+                  <div>
+                    <label className="label">Alias</label>
+                    <input value={linea.alias} onChange={(e) => onUpdate("alias", e.target.value)} className="input" />
+                  </div>
+                  <div>
+                    <label className="label">Titular</label>
+                    <input value={linea.titular} onChange={(e) => onUpdate("titular", e.target.value)} className="input" />
+                  </div>
+                  <div>
+                    <label className="label">Email</label>
+                    <input type="email" value={linea.mail} onChange={(e) => onUpdate("mail", e.target.value)} className="input" />
+                  </div>
+                  <div>
+                    <label className="label">WhatsApp</label>
+                    <input value={linea.whatsapp} onChange={(e) => onUpdate("whatsapp", e.target.value)} className="input" />
+                  </div>
                 </div>
-                <div>
-                  <label className="label">Titular</label>
-                  <input value={linea.titular} onChange={(e) => onUpdate("titular", e.target.value)} className="input" />
-                </div>
-                <div>
-                  <label className="label">Email</label>
-                  <input type="email" value={linea.mail} onChange={(e) => onUpdate("mail", e.target.value)} className="input" />
-                </div>
-                <div>
-                  <label className="label">WhatsApp</label>
-                  <input value={linea.whatsapp} onChange={(e) => onUpdate("whatsapp", e.target.value)} className="input" />
-                </div>
-              </div>
+              )}
             </div>
           )}
         </div>

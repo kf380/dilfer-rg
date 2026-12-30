@@ -115,6 +115,12 @@ export default async function RGDetailPage({ params }: { params: Promise<{ id: s
                     <td className="px-3 py-3 text-gray-400 text-center font-medium">{l.linea}</td>
                     <td className="px-3 py-3 text-gray-800 font-medium">
                       {l.proveedor?.razonSocial ?? l.proveedorTexto ?? "-"}
+                      {!l.proveedorId && (l as any).proveedorCuit && (
+                        <div className="text-xs text-gray-400 font-normal">CUIT: {(l as any).proveedorCuit}</div>
+                      )}
+                      {l.proveedor?.cuit && (
+                        <div className="text-xs text-gray-400 font-normal">CUIT: {l.proveedor.cuit}</div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-gray-500">
                       <div>{l.comprobante ?? "-"}</div>
@@ -167,9 +173,17 @@ export default async function RGDetailPage({ params }: { params: Promise<{ id: s
                           {l.titular && <div>{l.titular}</div>}
                         </div>
                       )}
+                      {l.formaPago === "E-cheq" && (
+                        <div className="text-gray-400 mt-0.5 space-y-0.5">
+                          {l.cbu && <div>CUIT: {l.cbu}</div>}
+                          {l.mail && <div>{l.mail}</div>}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right">
-                      <div className="font-bold text-gray-900 text-sm">{formatCurrency(l.monto)}</div>
+                      <div className={`font-bold text-sm ${l.monto < 0 ? "text-red-600" : "text-gray-900"}`}>
+                        {l.monto < 0 ? `(${formatCurrency(Math.abs(l.monto))})` : formatCurrency(l.monto)}
+                      </div>
                       {l.fechaPagoSolicitada && (
                         <div className="text-gray-400 mt-0.5">Vcto: {formatDate(l.fechaPagoSolicitada)}</div>
                       )}

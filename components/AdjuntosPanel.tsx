@@ -20,7 +20,7 @@ export default function AdjuntosPanel({ rgId, estado }: { rgId: string; estado: 
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const canEdit = ["Borrador", "Enviado"].includes(estado);
+  const canEdit = estado === "Borrador";
 
   async function load() {
     const res = await fetch(`/api/rg/${rgId}/adjuntos`);

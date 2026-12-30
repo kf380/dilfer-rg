@@ -55,10 +55,14 @@ export async function GET(req: NextRequest) {
         const centrosFiltrados = await prisma.centroCosto.findMany({
           where: { OR: [{ empresaId }, { empresaId: null }] },
           orderBy: { nombre: "asc" },
+          include: { empresa: { select: { razonSocial: true } } },
         });
         if (centrosFiltrados.length > 0) return NextResponse.json(centrosFiltrados);
       }
-      const centros = await prisma.centroCosto.findMany({ orderBy: { nombre: "asc" } });
+      const centros = await prisma.centroCosto.findMany({
+        orderBy: { nombre: "asc" },
+        include: { empresa: { select: { razonSocial: true } } },
+      });
       return NextResponse.json(centros);
 
     case "areas":

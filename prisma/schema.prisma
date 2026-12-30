@@ -139,6 +139,7 @@ model RGLinea {
   linea               Int
   proveedorId         String?
   proveedorTexto      String?
+  proveedorCuit       String?
   comprobante         String?
   fechaComprobante    DateTime?
   detalleGasto        String

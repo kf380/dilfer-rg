@@ -45,6 +45,7 @@ export default async function EditarRGPage({ params }: { params: Promise<{ id: s
       return {
         proveedorId: l.proveedorId ?? "",
         proveedorTexto: l.proveedorTexto ?? "",
+        proveedorCuit: (l as any).proveedorCuit ?? "",
         tipoComprobante: tipo,
         letraComprobante: letra,
         nroComprobante: nro,
@@ -54,7 +55,7 @@ export default async function EditarRGPage({ params }: { params: Promise<{ id: s
         cuentaId: l.cuentaId ?? "",
         cuentaTexto: l.cuentaTexto ?? "",
         centrosCostoDistribucion: (l.centrosCostoDistribucion as any) ?? [],
-        monto: String(l.monto),
+        monto: String(Math.abs(l.monto)),
         formaPago: l.formaPago,
         cbu: l.cbu ?? "",
         alias: l.alias ?? "",
